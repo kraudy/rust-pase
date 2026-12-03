@@ -1,0 +1,44 @@
+protectedLibs:
+  - QSYS
+  - QSYS2
+  - QUSRSYS
+  - QGPL
+  - PUB400SYS
+  - QIWS
+  - GAMES400
+
+uploadFolders:
+  - /home/ROBKRAUDY/ibmi-axum-app
+
+defaults:
+  OPTION: EVENTF
+  DBGVIEW: ALL
+
+targets:
+  curlib.RSTITEM.table.sql:
+    params:
+      SRCSTMF: ibmi/RSTITEM.table.sql
+      COMMIT: "*NONE"
+
+  curlib.RSTECHO.pgm.rpgle:
+    params:
+      SRCSTMF: ibmi/RSTECHO.pgm.rpgle
+      REPLACE: YES
+
+  curlib.RSTPRICE.pgm.rpgle:
+    params:
+      SRCSTMF: ibmi/RSTPRICE.pgm.rpgle
+      REPLACE: YES
+
+  curlib.RSTCALC.module.rpgle:
+    params:
+      SRCSTMF: ibmi/RSTCALC.module.rpgle
+      REPLACE: YES
+
+  curlib.RSTCALC.srvpgm.bnd:
+    params:
+      SRCSTMF: ibmi/RSTCALC.srvpgm.bnd
+      MODULE:
+        - RSTCALC
+      ACTGRP: "*CALLER"
+      REPLACE: YES
