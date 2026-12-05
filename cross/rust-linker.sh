@@ -48,7 +48,11 @@ if [ -z "$dest" ]; then
   exit 1
 fi
 
-stage_dir="${dest}.stage"
+if [ -n "${RUST_PASE_STAGE_DIR:-}" ]; then
+  stage_dir="$RUST_PASE_STAGE_DIR"
+else
+  stage_dir="${dest}.stage"
+fi
 rm -rf "$stage_dir"
 mkdir -p "$stage_dir/objs"
 args_out="${stage_dir}/link.args"

@@ -189,17 +189,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ibmi-axum-app"
-version = "0.1.0"
-dependencies = [
- "axum",
- "mio",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -281,6 +270,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
+]
+
+[[package]]
+name = "rust-pase"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mio",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

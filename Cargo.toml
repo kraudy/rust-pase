@@ -1,11 +1,34 @@
 [package]
-name = "ibmi-axum-app"
+name = "rust-pase"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/kraudy/rust-pase"
+description = "Native 64-bit Rust runtime for IBM i PASE: POSIX/iconv shims, direct Db2 for i SQL CLI pool, and isolated ILE *PGM/*SRVPGM worker pool"
+
+[lib]
+name = "rust_pase"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ibmi-axum-app"
+path = "src/main.rs"
+required-features = ["server"]
+
+[features]
+default = ["server"]
+server = [
+    "dep:axum",
+    "tokio/rt-multi-thread",
+    "tokio/net",
+    "tokio/fs",
+    "tokio/macros",
+    "tokio/signal",
+]
 
 [dependencies]
-axum = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "fs", "macros", "process", "signal"] }
+axum = { version = "0.8", optional = true }
+tokio = { version = "1", features = ["io-util", "sync", "time", "process"] }
 mio = { version = "1.2", features = ["os-poll", "net", "os-ext"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

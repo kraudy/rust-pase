@@ -27,6 +27,28 @@ Native 64-bit Rust (`Axum 0.8` + `Tokio` + direct Db2 for i SQL CLI `libdb400.a`
    - Single-mutex `PoolState` with cancel-safe RAII guards tracks idle/in-flight/pending workers, enforces end-to-end timeouts, respawns crashed workers without retrying side-effecting calls, and drains active workers cleanly on shutdown.
    - Supports `CHAR(N)`, `VARCHAR(N)` (2- or 4-byte BE prefix), `INT(10)`, `PACKED(D,S)` BCD, and raw hex IN/OUT/INOUT parameters.
 
+## Reusing `rust-pase` as a Library & Cross-Compile Toolchain
+
+Downstream Rust projects targeting IBM i PASE can depend on `rust-pase` with `default-features = false` (no Axum pulled in) and call `rust_pase::init_or_run_worker()` on line 1 of `main()` before creating a Tokio runtime:
+
+```toml
+[dependencies]
+rust-pase = { git = "https://github.com/kraudy/rust-pase", default-features = false }
+```
+
+Cross-compile any downstream binary using the parameterized scripts (defaults remain `ibmi-axum-app` with `db400=1`):
+
+```bash
+../rust-pase/cross/build-bundle.sh \
+  --project-dir /path/to/your-app \
+  --bin your-bin \
+  --features your-features \
+  --link-db400 1 \
+  --out /path/to/your-app/target/your-bin-bundle.tar.gz
+```
+
+On IBM i PASE, `pase/link-on-ibmi.sh` reads `link.env` (`DEFAULT_BIN_NAME`, `DEFAULT_LINK_DB400`) embedded in the bundle (overridable via `BIN_NAME`, `APP_HOME`, `LINK_DB400`).
+
 ## Build & Verify
 
 ### 1. Host unit tests & Linux cross-compile
@@ -77,4 +99,9 @@ Binds `127.0.0.1:10022` by default (override via `BIND_ADDR` or `PORT`, library 
 - `*at()` emulation caches directory paths in `opendir`/`openat`/`openat64`; it does not preserve atomic `*at()` guarantees across concurrent directory renames and returns `ENOSYS` for uncached `dirfd != AT_FDCWD`.
 - Emulating `F_DUPFD_CLOEXEC` as `F_DUPFD` + `F_SETFD(FD_CLOEXEC)` has a small non-atomic window against a concurrent `fork()`/`exec()`.
 - `pase_ccsid_convert` depends on the converters installed in PASE `libiconv` (`IBM-037`, `IBM-273`, `IBM-284`, `IBM-500`, `IBM-1140`, `UTF-8`, etc.).
+- The demo HTTP server (`ibmi-axum-app`) binds `127.0.0.1:10022` and has **no built-in authentication**; place it behind an authenticated reverse proxy / gateway before exposing it beyond loopback.
 - `__CARGO_TESTS_ONLY_SRC_ROOT` is an internal Cargo env var; keep `rustc`, `cargo`, and `rust-src` versions aligned.
+
+## License
+
+MIT License — see [LICENSE](LICENSE). Third-party Cargo dependencies retain their respective permissive licenses.

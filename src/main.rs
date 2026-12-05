@@ -1,15 +1,12 @@
-mod db;
-mod pase;
-mod pgm_worker;
-
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
-use db::{Db2Param, Db2Pool, QueryResult};
-use pgm_worker::{
+use rust_pase::db::{Db2Param, Db2Pool, QueryResult};
+use rust_pase::pase;
+use rust_pase::pgm_worker::{
     ParamDirection, ParamSpec, PgmParam, PgmParamOut, PgmWorkerPool, SrvReturnSpec, WorkerRequest,
     WorkerResponse,
 };
@@ -168,12 +165,7 @@ struct SrvQuoteResp {
 
 fn main() {
     // MUST execute before Tokio or any threads start!
-    if std::env::args().any(|a| a == "--pgm-worker") {
-        pgm_worker::run_single_threaded_loop();
-    }
-
-    // Eagerly resolve libc symbols in libpaseat.a before spawning threads.
-    pase::shim_init();
+    rust_pase::init_or_run_worker();
 
     let self_test = std::env::args().any(|a| a == "--self-test");
 
