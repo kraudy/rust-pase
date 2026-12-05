@@ -8,7 +8,8 @@ protectedLibs:
   - GAMES400
 
 uploadFolders:
-  - /home/ROBKRAUDY/ibmi-axum-app
+  # Replace MYUSER with your IBM i user profile home directory
+  - /home/MYUSER/ibmi-axum-app
 
 defaults:
   OPTION: EVENTF

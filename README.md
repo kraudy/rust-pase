@@ -61,7 +61,7 @@ cargo test
 
 ### 2. IBM i test table, `*PGM` & `*SRVPGM` (`ibmi/`, `build.yaml`)
 
-Compile `ROBKRAUDY1.RSTITEM` (SQL table), `ROBKRAUDY1/RSTECHO` (ILE RPGLE echo `*PGM`), `ROBKRAUDY1/RSTPRICE` (ILE RPGLE pricing `*PGM`), and `ROBKRAUDY1/RSTCALC` (ILE RPGLE `*MODULE` + `*SRVPGM` exporting `CALC_NET_CENTS` and `QUOTE_ITEM`) on IBM i using MasterCompiler and `build.yaml`.
+Compile `MYLIB.RSTITEM` (SQL table), `MYLIB/RSTECHO` (ILE RPGLE echo `*PGM`), `MYLIB/RSTPRICE` (ILE RPGLE pricing `*PGM`), and `MYLIB/RSTCALC` (ILE RPGLE `*MODULE` + `*SRVPGM` exporting `CALC_NET_CENTS` and `QUOTE_ITEM`) on IBM i using MasterCompiler and `build.yaml`.
 
 ### 3. Native link, self-test & live HTTP CRUD + ILE test on IBM i PASE
 
@@ -69,7 +69,7 @@ Upload `target/bundle.tar.gz`, `pase/link-on-ibmi.sh`, and `pase/live-test.sh` t
 
 ```sh
 /QOpenSys/usr/bin/sh $HOME/ibmi-axum-app/link-on-ibmi.sh $HOME/ibmi-axum-app/bundle.tar.gz
-export QIBM_MULTI_THREADED=Y QIBM_USE_DESCRIPTOR_STDIO=Y XPG_SUS_ENV=ON PASE_STDIO_ISATTY=N APP_LIB=ROBKRAUDY1
+export QIBM_MULTI_THREADED=Y QIBM_USE_DESCRIPTOR_STDIO=Y XPG_SUS_ENV=ON PASE_STDIO_ISATTY=N APP_LIB=MYLIB
 $HOME/ibmi-axum-app/ibmi-axum-app --self-test
 /QOpenSys/usr/bin/sh $HOME/ibmi-axum-app/live-test.sh
 ```
@@ -79,7 +79,7 @@ $HOME/ibmi-axum-app/ibmi-axum-app --self-test
 - `posix_shims`: `read_dir`, `fstatat64`, `read(dir) -> EISDIR`, `Command::spawn` (`F_DUPFD_CLOEXEC`), nested `remove_dir_all` (`O_DIRECTORY` + `O_NOFOLLOW`) — **PASS**
 - `iconv_ccsid`: UTF-8 ↔ CCSID 273 roundtrip (`[]{}#$@ äöüÄÖÜß`), forced `E2BIG` buffer growth (initial capacity 4 bytes → 1440 bytes in both directions), `EILSEQ` rejection of unrepresentable UTF-8 — **PASS**
 - `db2_sql_cli`: `ENV_SYS_INFO` (`PUB400`, IBM i 7.5), parameterized `VARCHAR`, `INTEGER`, `BIGINT`, `NULL`, empty string `""`, and 2500-byte multi-chunk `SQLGetData` (`01004`) — **PASS**
-- `pgm_worker_ile`: isolated worker process, `CHGLIBL`, direct `_PGMCALL` to `ROBKRAUDY1/RSTECHO` (`CHAR(20)`, `VARCHAR(80)`, `INT(10)`, `PACKED(9:2)`), and direct `*SRVPGM` `_ILECALLX` to `ROBKRAUDY1/RSTCALC` (`CALC_NET_CENTS` by-value + `QUOTE_ITEM` by-reference) — **PASS**
+- `pgm_worker_ile`: isolated worker process, `CHGLIBL`, direct `_PGMCALL` to `<APP_LIB>/RSTECHO` (`CHAR(20)`, `VARCHAR(80)`, `INT(10)`, `PACKED(9:2)`), and direct `*SRVPGM` `_ILECALLX` to `<APP_LIB>/RSTCALC` (`CALC_NET_CENTS` by-value + `QUOTE_ITEM` by-reference) — **PASS**
 - `axum_http_mio`: 10 sequential GETs + 8 concurrent GETs (`/health`, `/db/ping`, `/pgm/info`) + `POST /pgm/echo` over real loopback TCP — **PASS**
 - `live-test.sh` (live background server on `127.0.0.1:18082` queried externally via `curl`): `GET /health`, `GET /db/sysinfo`, `POST /items` (`201`), `GET /items/{id}` (`200`), `PUT /items/{id}` (`200`), `GET /items` (`200`), `POST /items/{id}/quote` (Db2 + `*PGM` `RSTPRICE` → `248.40` `BULK10+IVA15`), `POST /items/{id}/srvquote` (Db2 + `*SRVPGM` `RSTCALC(QUOTE_ITEM, CALC_NET_CENTS)` → `rc=0`, `248.40`, `net_cents=24840`), `DELETE /items/{id}` (`200`), `GET /items/{id}` (`404`), graceful `SIGTERM` exit 0 within 10s with UTF-8 log — **PASS**
 

@@ -5,7 +5,7 @@ export PATH=/QOpenSys/pkgs/bin:/QOpenSys/usr/bin:$PATH
 APP_HOME=${APP_HOME:-$HOME/ibmi-axum-app}
 APP_BIN="$APP_HOME/ibmi-axum-app"
 PORT=${PORT:-18082}
-APP_LIB=${APP_LIB:-ROBKRAUDY1}
+APP_LIB=${APP_LIB:-MYLIB}
 LOG_FILE="$APP_HOME/live-test.log"
 BASE_URL="http://127.0.0.1:$PORT"
 

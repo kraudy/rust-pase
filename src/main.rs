@@ -631,7 +631,7 @@ async fn run_server() {
     });
     let app_lib = std::env::var("APP_LIB")
         .or_else(|_| std::env::var("ECHO_LIB"))
-        .unwrap_or_else(|_| "ROBKRAUDY1".to_string());
+        .unwrap_or_else(|_| "MYLIB".to_string());
     let items = Arc::new(ItemTable::new(&app_lib).expect("invalid APP_LIB"));
     let init_libl = std::env::var("PGM_LIBL").ok().map(|s| {
         s.split_whitespace()
@@ -703,7 +703,7 @@ async fn run_self_test() -> bool {
     let mut failures = Vec::new();
     let app_lib = std::env::var("APP_LIB")
         .or_else(|_| std::env::var("ECHO_LIB"))
-        .unwrap_or_else(|_| "ROBKRAUDY1".to_string());
+        .unwrap_or_else(|_| "MYLIB".to_string());
     let items = match ItemTable::new(&app_lib) {
         Ok(t) => Arc::new(t),
         Err(e) => {
