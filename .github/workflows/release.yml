@@ -214,7 +214,7 @@ jobs:
             --strict-host-key \
             --send target/bundle.tar.gz \
             --send pase/link-on-ibmi.sh \
-            --pase 'set -e; APP_HOME="$PWD/out" /QOpenSys/usr/bin/sh ./link-on-ibmi.sh ./bundle.tar.gz; HDR=$(/QOpenSys/usr/bin/dump -X64 -Hv "$PWD/out/ibmi-axum-app"); echo "$HDR" | grep -q "/QOpenSys/usr/lib:/usr/lib:/lib"; if echo "$HDR" | grep -Eq "(/home/|/QOpenSys/pkgs|libpaseat\.a)"; then echo "FATAL: non-standalone loader imports detected" >&2; exit 1; fi' \
+            --pase 'set -e; APP_HOME="$PWD/out" /QOpenSys/usr/bin/sh ./link-on-ibmi.sh ./bundle.tar.gz; IMPORTS=$(/QOpenSys/usr/bin/dump -X64 -Hv ./out/ibmi-axum-app | sed -n "/Import File Strings/,\$p"); echo "$IMPORTS" | grep -q "/QOpenSys/usr/lib:/usr/lib:/lib"; if echo "$IMPORTS" | grep -Eq "(/home/|/QOpenSys/pkgs|libpaseat\.a)"; then echo "FATAL: non-standalone loader imports detected" >&2; exit 1; fi' \
             --get out/ibmi-axum-app \
             -o "$RUNNER_TEMP/linked" \
             --timeout 300
