@@ -2,12 +2,36 @@
 
 Native 64-bit Rust (`Axum 0.8` + `Tokio` + direct Db2 for i SQL CLI `libdb400.a` + direct ILE/OPM `*PGM` `_PGMCALL` & `*SRVPGM` `_ILELOADX`/`_ILESYMX`/`_ILECALLX`) on IBM i PASE (`powerpc64-ibm-aix`), with zero SQL stored procedures, zero ODBC/JDBC drivers, and zero root authority required on IBM i.
 
+## Quick Start (Prebuilt Binary on IBM i / pub400)
+
+Download the latest standalone binary tarball from [Releases](https://github.com/kraudy/rust-pase/releases) — **zero Rust, zero GCC, and zero `/QOpenSys/pkgs` runtime libraries required** (links only IBM i base OS archives: `libc.a`, `libpthreads.a`, `libiconv.a`, `libbsd.a`, `libdb400.a`):
+
+```sh
+gzip -dc rust-pase-v0.1.0-ibmi-pase-powerpc64.tar.gz | tar xf -
+cd rust-pase-v0.1.0-ibmi-pase-powerpc64
+APP_LIB=MYLIB BIND_ADDR=127.0.0.1:10022 ./run.sh
+```
+
+Test immediately (zero table/PGM setup required for health, Db2, and worker info):
+
+```sh
+curl http://127.0.0.1:10022/health
+curl http://127.0.0.1:10022/db/sysinfo
+curl http://127.0.0.1:10022/pgm/info
+```
+
+*(Optionally compile the demo table & RPGLE programs in `ibmi/` via MasterCompiler and `build.yaml` to exercise the `/items` CRUD + `/quote` / `/srvquote` ILE endpoints.)*
+
+### Automated GitHub Releases
+
+`.github/workflows/release.yml` cross-compiles on `ubuntu-latest` on every `v*` tag push and (when `IBMI_HOSTNAME`, `IBMI_USERNAME`, `IBMI_SSH_PORT`, `IBMI_SSH_KEY`, and `IBMI_SSH_KNOWN_HOSTS` secrets are configured) uses [MasterCompiler](https://github.com/kraudy/MasterCompiler) `--pase` with `--strict-host-key` to natively link, verify standalone XCOFF64 imports, and publish `rust-pase-<tag>-ibmi-pase-powerpc64.tar.gz` alongside the link-ready bundle and `THIRD_PARTY_LICENSES.txt`. Set up a dedicated CI SSH key once with `java -jar MasterCompiler.jar --setup-ssh-key --ssh-key ~/.ssh/mc_ci_ed25519` and capture the host key with `ssh-keyscan -p <port> <host>`.
+
 ## Architecture
 
 1. **Split Linux Cross-Compile + Native PASE Link (`cross/`, `pase/link-on-ibmi.sh`)**
    - Cross-compiles Rust crates + `std`/`panic_abort` from source on Linux for `powerpc64-ibm-aix` (Tier 3 XCOFF64 big-endian) using a non-destructive local `target/rust-src/library` tree (`__CARGO_TESTS_ONLY_SRC_ROOT`) that patches only `compiler-builtins/src/macros.rs` (excluding `target_os = "aix"` from weak linkage to avoid PASE `ld` 0711-407). Works with both `rustup +nightly` and system `rustc` + `RUSTC_BOOTSTRAP=1` (verified on Arch Linux `rustc 1.99.1` + `rust-src`).
    - `cross/rust-linker.sh` stages `.rcgu.o`, `.rlib`, `-bE:`/`-bI:` files, and `@response` files into `target/bundle.tar.gz` before Cargo deletes its temp directory.
-   - `pase/link-on-ibmi.sh` compiles thread-safe 64-bit `libpaseat.a(shr_64.o)` on IBM i PASE with GCC (`-pthread -D_THREAD_SAFE`, verified against global `errno`), rewrites `link.args` safely without word-splitting, replaces `-lunwind` with static `libgcc_eh.a` + `libgcc.a` + `crtcxa.o`, injects `-lpaseat -ldb400 -liconv` strictly before `-lthread`/`-lc`, and links natively with `/QOpenSys/usr/bin/ld -b64 -s -bbigtoc`.
+   - `pase/link-on-ibmi.sh` compiles thread-safe 64-bit `paseat.o` on IBM i PASE with GCC (`-pthread -D_THREAD_SAFE`, using native `/usr/include/iconv.h` and verified against global `errno`), rewrites `link.args` safely without word-splitting, statically embeds `paseat.o` + `libgcc_eh.a` + `libgcc.a` + `crtcxa.o`, sets a neutral `-blibpath:/QOpenSys/usr/lib:/usr/lib:/lib`, and links natively with `/QOpenSys/usr/bin/ld -b64 -s -bbigtoc` into a single relocatable executable.
 
 2. **PASE POSIX Shim + Native `iconv` + ILE Bridge (`pase/paseat.c`, `src/pase.rs`)**
    - Emulates directory-relative `*at()` syscalls (`openat`, `fstatat`, `unlinkat`, `mkdirat`, `renameat`, etc.) using a fixed 64-slot LRU `dir_cache` (`opendir`/`openat`/`openat64`) with immediate eviction on `closedir()` — O(1) bounded RAM, zero unbounded path leaks, and **no** `fchdir()` global CWD mutation.

@@ -13,7 +13,8 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <iconv.h>
+/* Use IBM i native PASE /usr/include/iconv.h (links /usr/lib/libiconv.a, not GNU /QOpenSys/pkgs) */
+#include </usr/include/iconv.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -702,6 +703,12 @@ int pase_ccsid_convert(
         int e = errno;
         pthread_mutex_unlock(&conv_cache.lock);
         errno = e;
+        return -1;
+    }
+    if (rc > 0 || in_left != 0) {
+        /* Native IBM i/AIX libiconv returns >0 for substituted (non-reversible) chars. */
+        pthread_mutex_unlock(&conv_cache.lock);
+        errno = EILSEQ;
         return -1;
     }
 

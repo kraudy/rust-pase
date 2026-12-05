@@ -1,0 +1,323 @@
+name: Release IBM i PASE Binary
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing git release tag to build and publish (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  MC_VERSION: 'v0.3.60'
+
+jobs:
+  cross-compile:
+    name: Cross-compile powerpc64-ibm-aix bundle
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+    steps:
+      - name: Validate release tag
+        id: validate_tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          case "$TAG" in
+            *[!0-9A-Za-z._-]*|""|.*)
+              echo "ERROR: invalid release tag '$TAG'" >&2
+              exit 1
+              ;;
+            v*) ;;
+            *)
+              echo "ERROR: release tag must start with 'v' (got '$TAG')" >&2
+              exit 1
+              ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout exact release tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.validate_tag.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Record verified tag commit SHA
+        id: meta
+        env:
+          TAG: ${{ steps.validate_tag.outputs.tag }}
+        run: |
+          TAG_SHA=$(git rev-parse "${TAG}^{commit}")
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+            echo "ERROR: checked-out HEAD ($HEAD_SHA) != tag $TAG ($TAG_SHA)" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust nightly + rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Run host unit tests
+        run: |
+          cargo test --locked
+          cargo test --locked --no-default-features --lib
+
+      - name: Cross-compile AIX/PASE link bundle
+        run: ./cross/build-bundle.sh --out target/bundle.tar.gz
+
+      - name: Collect third-party crate license notices
+        run: |
+          python3 - <<'PY' > target/THIRD_PARTY_LICENSES.txt
+          import json, pathlib, subprocess
+
+          meta = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--locked"], text=True))
+          pkgs = sorted(
+              (p for p in meta["packages"] if p.get("source") is not None),
+              key=lambda p: (p["name"], p["version"]),
+          )
+          print("Third-Party Crate Licenses and Notices\n" + "=" * 40 + "\n")
+          for p in pkgs:
+              lic = p.get("license") or "SEE FILE"
+              print(f"## {p['name']} {p['version']} ({lic})")
+              pkg_dir = pathlib.Path(p["manifest_path"]).parent
+              found = []
+              for pat in ("LICENSE*", "COPYING*", "NOTICE*"):
+                  for fp in sorted(pkg_dir.glob(pat)):
+                      if fp.is_file() and fp not in found:
+                          found.append(fp)
+              for fp in found:
+                  print(f"\n--- {fp.name} ---\n")
+                  print(fp.read_text(encoding="utf-8", errors="replace").strip())
+              print("\n" + "-" * 40 + "\n")
+          PY
+
+      - name: Package link-ready bundle tarball
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          PKG="rust-pase-${TAG}-ibmi-pase-bundle"
+          mkdir -p "dist/${PKG}"
+          cp target/bundle.tar.gz pase/link-on-ibmi.sh pase/run.sh build.yaml LICENSE "dist/${PKG}/"
+          cp target/THIRD_PARTY_LICENSES.txt "dist/${PKG}/THIRD_PARTY_LICENSES.txt"
+          cp -r ibmi "dist/${PKG}/ibmi"
+          tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
+          (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
+          rm -rf "dist/${PKG}"
+
+      - name: Upload raw cross-compile bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-bundle
+          path: |
+            target/bundle.tar.gz
+            target/THIRD_PARTY_LICENSES.txt
+
+      - name: Upload release bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pase-bundle
+          path: |
+            dist/rust-pase-*-ibmi-pase-bundle.tar.gz
+            dist/rust-pase-*-ibmi-pase-bundle.tar.gz.sha256
+
+  link-ibmi:
+    name: Native PASE link via MasterCompiler
+    needs: cross-compile
+    runs-on: ubuntu-latest
+    outputs:
+      linked: ${{ steps.check.outputs.configured }}
+    steps:
+      - name: Check IBM i CI secrets
+        id: check
+        env:
+          IBMI_HOSTNAME: ${{ secrets.IBMI_HOSTNAME }}
+          IBMI_USERNAME: ${{ secrets.IBMI_USERNAME }}
+          IBMI_SSH_KEY: ${{ secrets.IBMI_SSH_KEY }}
+          IBMI_SSH_KNOWN_HOSTS: ${{ secrets.IBMI_SSH_KNOWN_HOSTS }}
+        run: |
+          if [ -n "$IBMI_HOSTNAME" ] && [ -n "$IBMI_USERNAME" ] && [ -n "$IBMI_SSH_KEY" ] && [ -n "$IBMI_SSH_KNOWN_HOSTS" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "IBM i CI secrets (IBMI_HOSTNAME, IBMI_USERNAME, IBMI_SSH_KEY, IBMI_SSH_KNOWN_HOSTS) not all configured; skipping native link job."
+          fi
+
+      - name: Checkout exact commit SHA
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.cross-compile.outputs.sha }}
+
+      - name: Download cross-compiled bundle
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: raw-bundle
+          path: target
+
+      - name: Set up Java 21
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download and verify MasterCompiler
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/MasterCompiler.jar" \
+            "https://github.com/kraudy/MasterCompiler/releases/download/${MC_VERSION}/MasterCompiler.jar"
+          curl -fsSL -o "$RUNNER_TEMP/MasterCompiler.jar.sha256" \
+            "https://github.com/kraudy/MasterCompiler/releases/download/${MC_VERSION}/MasterCompiler.jar.sha256"
+          (cd "$RUNNER_TEMP" && sha256sum -c MasterCompiler.jar.sha256)
+          java -jar "$RUNNER_TEMP/MasterCompiler.jar" --version
+
+      - name: Link and verify standalone relocatable binary on IBM i PASE
+        if: steps.check.outputs.configured == 'true'
+        env:
+          IBMI_HOSTNAME: ${{ secrets.IBMI_HOSTNAME }}
+          IBMI_USERNAME: ${{ secrets.IBMI_USERNAME }}
+          IBMI_SSH_PORT: ${{ secrets.IBMI_SSH_PORT || '22' }}
+          IBMI_SSH_KEY_PEM: ${{ secrets.IBMI_SSH_KEY }}
+          IBMI_SSH_KNOWN_HOSTS_CONTENT: ${{ secrets.IBMI_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          KEY_FILE="$RUNNER_TEMP/ibmi_key"
+          KNOWN_FILE="$RUNNER_TEMP/ibmi_known_hosts"
+          install -m 600 /dev/null "$KEY_FILE"
+          install -m 600 /dev/null "$KNOWN_FILE"
+          printf '%s\n' "$IBMI_SSH_KEY_PEM" > "$KEY_FILE"
+          printf '%s\n' "$IBMI_SSH_KNOWN_HOSTS_CONTENT" > "$KNOWN_FILE"
+          export IBMI_SSH_KNOWN_HOSTS="$KNOWN_FILE"
+
+          mkdir -p "$RUNNER_TEMP/linked"
+          java -jar "$RUNNER_TEMP/MasterCompiler.jar" \
+            --ssh-key "$KEY_FILE" \
+            --strict-host-key \
+            --send target/bundle.tar.gz \
+            --send pase/link-on-ibmi.sh \
+            --pase 'set -e; APP_HOME="$PWD/out" /QOpenSys/usr/bin/sh ./link-on-ibmi.sh ./bundle.tar.gz; HDR=$(/QOpenSys/usr/bin/dump -X64 -Hv "$PWD/out/ibmi-axum-app"); echo "$HDR" | grep -q "/QOpenSys/usr/lib:/usr/lib:/lib"; if echo "$HDR" | grep -Eq "(/home/|/QOpenSys/pkgs|libpaseat\.a)"; then echo "FATAL: non-standalone loader imports detected" >&2; exit 1; fi' \
+            --get out/ibmi-axum-app \
+            -o "$RUNNER_TEMP/linked" \
+            --timeout 300
+
+          # Verify non-empty 64-bit AIX XCOFF magic bytes (0x01 0xF7)
+          test -s "$RUNNER_TEMP/linked/ibmi-axum-app"
+          test -x "$RUNNER_TEMP/linked/ibmi-axum-app"
+          MAGIC=$(od -An -tx1 -N2 "$RUNNER_TEMP/linked/ibmi-axum-app" | tr -d ' \n')
+          if [ "$MAGIC" != "01f7" ]; then
+            echo "ERROR: expected XCOFF64 magic 01f7, got '$MAGIC'" >&2
+            exit 1
+          fi
+
+      - name: Clean up SSH secrets
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ibmi_key" "$RUNNER_TEMP/ibmi_known_hosts"
+
+      - name: Package standalone IBM i PASE tarball
+        if: steps.check.outputs.configured == 'true'
+        env:
+          TAG: ${{ needs.cross-compile.outputs.tag }}
+        run: |
+          PKG="rust-pase-${TAG}-ibmi-pase-powerpc64"
+          mkdir -p "dist/${PKG}"
+          cp "$RUNNER_TEMP/linked/ibmi-axum-app" pase/run.sh build.yaml LICENSE "dist/${PKG}/"
+          cp target/THIRD_PARTY_LICENSES.txt "dist/${PKG}/THIRD_PARTY_LICENSES.txt"
+          cp -r ibmi "dist/${PKG}/ibmi"
+          chmod 755 "dist/${PKG}/ibmi-axum-app" "dist/${PKG}/run.sh"
+          tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
+          (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
+          rm -rf "dist/${PKG}"
+
+      - name: Upload standalone binary artifacts
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pase-standalone
+          path: |
+            dist/rust-pase-*-ibmi-pase-powerpc64.tar.gz
+            dist/rust-pase-*-ibmi-pase-powerpc64.tar.gz.sha256
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [cross-compile, link-ibmi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download bundle artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pase-bundle
+          path: release-assets
+
+      - name: Download standalone binary artifacts
+        if: needs.link-ibmi.outputs.linked == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: pase-standalone
+          path: release-assets
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.cross-compile.outputs.tag }}
+          LINKED: ${{ needs.link-ibmi.outputs.linked }}
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          if [ "$LINKED" = "true" ]; then
+            cat > "$NOTES_FILE" <<EOF
+          ## IBM i PASE Quick Start (${TAG})
+
+          ### Pre-linked Standalone Binary (zero Rust, zero GCC required)
+          Download \`rust-pase-${TAG}-ibmi-pase-powerpc64.tar.gz\`, upload to your IBM i IFS home directory, and run in PASE:
+          \`\`\`sh
+          gzip -dc rust-pase-${TAG}-ibmi-pase-powerpc64.tar.gz | tar xf -
+          cd rust-pase-${TAG}-ibmi-pase-powerpc64
+          APP_LIB=MYLIB BIND_ADDR=127.0.0.1:10022 ./run.sh
+          \`\`\`
+          Verify immediately: \`curl http://127.0.0.1:10022/health\` and \`curl http://127.0.0.1:10022/db/sysinfo\`.
+          (Imports only IBM i base OS archives — no external \`libpaseat.a\` or \`/QOpenSys/pkgs\` libraries required.)
+
+          ### Link-Ready Bundle (if linking natively on your own IBM i)
+          Download \`rust-pase-${TAG}-ibmi-pase-bundle.tar.gz\`, unpack on IBM i, and run \`/QOpenSys/usr/bin/sh link-on-ibmi.sh bundle.tar.gz\`.
+          EOF
+          else
+            cat > "$NOTES_FILE" <<EOF
+          ## IBM i PASE Quick Start (${TAG})
+
+          ### Link-Ready Bundle
+          Download \`rust-pase-${TAG}-ibmi-pase-bundle.tar.gz\`, unpack on IBM i, and run:
+          \`\`\`sh
+          gzip -dc rust-pase-${TAG}-ibmi-pase-bundle.tar.gz | tar xf -
+          cd rust-pase-${TAG}-ibmi-pase-bundle
+          /QOpenSys/usr/bin/sh link-on-ibmi.sh bundle.tar.gz
+          \`\`\`
+          EOF
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" release-assets/* --title "$TAG" --notes-file "$NOTES_FILE"
+          fi
