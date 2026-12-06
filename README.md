@@ -29,12 +29,12 @@ curl http://127.0.0.1:10022/pgm/info
 ## Architecture
 
 1. **Split Linux Cross-Compile + Native PASE Link (`cross/`, `pase/link-on-ibmi.sh`)**
-   - Cross-compiles Rust crates + `std`/`panic_abort` from source on Linux for `powerpc64-ibm-aix` (Tier 3 XCOFF64 big-endian) using a non-destructive local `target/rust-src/library` tree (`__CARGO_TESTS_ONLY_SRC_ROOT`) that patches only `compiler-builtins/src/macros.rs` (excluding `target_os = "aix"` from weak linkage to avoid PASE `ld` 0711-407). Works with both `rustup +nightly` and system `rustc` + `RUSTC_BOOTSTRAP=1` (verified on Arch Linux `rustc 1.99.1` + `rust-src`).
+   - Cross-compiles Rust crates + `std`/`panic_abort` from source on Linux for `powerpc64-ibm-aix` (Tier 3 XCOFF64 big-endian) using a non-destructive local `target/rust-src-<hash>/library` tree (`__CARGO_TESTS_ONLY_SRC_ROOT`) that patches only `compiler-builtins/src/macros.rs` (excluding `target_os = "aix"` from weak linkage to avoid PASE `ld` 0711-407). Works with both `rustup +nightly` and system `rustc` + `RUSTC_BOOTSTRAP=1` (verified on Arch Linux `rustc 1.99.1` + `rust-src`).
    - `cross/rust-linker.sh` stages `.rcgu.o`, `.rlib`, `-bE:`/`-bI:` files, and `@response` files into `target/bundle.tar.gz` before Cargo deletes its temp directory.
    - `pase/link-on-ibmi.sh` compiles thread-safe 64-bit `paseat.o` on IBM i PASE with GCC (`-pthread -D_THREAD_SAFE`, using native `/usr/include/iconv.h` and verified against global `errno`), rewrites `link.args` safely without word-splitting, statically embeds `paseat.o` + `libgcc_eh.a` + `libgcc.a` + `crtcxa.o`, sets a neutral `-blibpath:/QOpenSys/usr/lib:/usr/lib:/lib`, and links natively with `/QOpenSys/usr/bin/ld -b64 -s -bbigtoc` into a single relocatable executable.
 
 2. **PASE POSIX Shim + Native `iconv` + ILE Bridge (`pase/paseat.c`, `src/pase.rs`)**
-   - Emulates directory-relative `*at()` syscalls (`openat`, `fstatat`, `unlinkat`, `mkdirat`, `renameat`, etc.) using a fixed 64-slot LRU `dir_cache` (`opendir`/`openat`/`openat64`) with immediate eviction on `closedir()` — O(1) bounded RAM, zero unbounded path leaks, and **no** `fchdir()` global CWD mutation.
+   - Emulates directory-relative `*at()` syscalls (`openat`, `fstatat`, `unlinkat`, `mkdirat`, `renameat`, etc.) using a bounded 256-slot `dir_cache` (`opendir`/`openat`/`openat64`, never evicting live open directories) with immediate removal on `closedir()` — bounded RAM, zero unbounded path leaks, and **no** `fchdir()` global CWD mutation.
    - Enforces `O_NOFOLLOW` (`ELOOP`) and `O_DIRECTORY` (`ENOTDIR`) in `open_at_impl` (required by Rust `std::fs::remove_dir_all` because IBM i PASE `open()` ignores `O_DIRECTORY` on regular files).
    - Explicit PPC64 big-endian variadic `fcntl` dispatch (`F_DUPFD_CLOEXEC`, `F_DUP2FD`, `F_SETOWN`, `F_CLOSEM`, `F_GET*`, `F_SET*`, `F_*LK*`).
    - Translates `read()` on a directory fd from `EOPNOTSUPP` to `EISDIR`.

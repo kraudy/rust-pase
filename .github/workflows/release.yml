@@ -83,7 +83,7 @@ jobs:
       - name: Cross-compile AIX/PASE link bundle
         run: ./cross/build-bundle.sh --out target/bundle.tar.gz
 
-      - name: Collect third-party crate license notices
+      - name: Collect third-party license notices
         run: |
           python3 - <<'PY' > target/THIRD_PARTY_LICENSES.txt
           import json, pathlib, subprocess
@@ -93,7 +93,15 @@ jobs:
               (p for p in meta["packages"] if p.get("source") is not None),
               key=lambda p: (p["name"], p["version"]),
           )
-          print("Third-Party Crate Licenses and Notices\n" + "=" * 40 + "\n")
+          print("Third-Party Licenses and Notices\n" + "=" * 40 + "\n")
+          print("## Rust Standard Libraries (MIT OR Apache-2.0)")
+          print("Built from rust-src (core, alloc, std, panic_abort, compiler_builtins).")
+          print("Source & license texts: https://github.com/rust-lang/rust\n")
+          print("## GCC Target Runtime Libraries (GPL-3.0-or-later WITH GCC-exception-3.1)")
+          print("Pre-linked standalone PASE binaries statically link libgcc.a, libgcc_eh.a,")
+          print("and crtcxa.o from the IBM i PASE GCC toolchain under the GCC Runtime Library")
+          print("Exception version 3.1: https://www.gnu.org/licenses/gcc-exception-3.1.en.html\n")
+          print("-" * 40 + "\n")
           for p in pkgs:
               lic = p.get("license") or "SEE FILE"
               print(f"## {p['name']} {p['version']} ({lic})")

@@ -7,7 +7,7 @@ pub mod pgm_worker;
 ///
 /// 1. If invoked with `--pgm-worker`, enters the single-threaded isolated ILE
 ///    worker loop and never returns.
-/// 2. Otherwise eagerly resolves `libpaseat.a` libc symbols via
+/// 2. Otherwise eagerly resolves PASE shim (`paseat.o`) libc symbols via
 ///    `pase::shim_init()`.
 pub fn init_or_run_worker() {
     if std::env::args().any(|a| a == "--pgm-worker") {
